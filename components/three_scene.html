@@ -224,7 +224,8 @@ window.setElectrodeShape = function(shape) {
     createElectrode(-4.1, protruding);
     createElectrode(4.1, protruding);
 };
-
+window.setElectrodeShape(ELECTRODE_SHAPE);
+    
 // 기준 축
 const axes = new THREE.AxesHelper(5);
 scene.add(axes);
