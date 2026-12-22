@@ -118,14 +118,20 @@ if scene_path.exists():
     # 계산 결과를 JavaScript 코드에 삽입
     data_string = json.dumps(field_data)
 
+    # 계산 결과를 JavaScript 코드에 삽입
+    data_string = json.dumps(field_data)
+
     html = html.replace(
         "const FIELD_DATA = __FIELD_DATA__;",
         "const FIELD_DATA = " + data_string + ";"
     )
-html = html.replace(
-    'const ELECTRODE_SHAPE = "__ELECTRODE_SHAPE__";',
-    'const ELECTRODE_SHAPE = "' + electrode + '";'
-)
+
+    # 선택한 전극 구조를 3D 모델에 전달
+    html = html.replace(
+        'const ELECTRODE_SHAPE = "__ELECTRODE_SHAPE__";',
+        'const ELECTRODE_SHAPE = "' + electrode + '";'
+    )
+
     st.divider()
     st.subheader("5. 3D 박막 구조와 전기장")
 
