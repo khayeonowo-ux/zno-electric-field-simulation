@@ -1,0 +1,1153 @@
+
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>ZnO Thin Film 3D Simulation</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+    margin: 0;
+    overflow: hidden;
+    background: #101827;
+    color: white;
+    font-family: Arial, sans-serif;
+}
+
+#scene {
+    width: 100%;
+    height: 100vh;
+}
+
+.panel {
+    position: absolute;
+    z-index: 5;
+    background: rgba(8, 15, 29, 0.88);
+    border: 1px solid rgba(255,255,255,0.16);
+    border-radius: 10px;
+    padding: 12px;
+    font-size: 12px;
+}
+
+#info {
+    top: 10px;
+    left: 10px;
+    line-height: 1.8;
+    pointer-events: none;
+}
+
+#controls {
+    top: 10px;
+    right: 10px;
+    width: 205px;
+    max-height: calc(100vh - 20px);
+    overflow-y: auto;
+}
+
+#controls button {
+    width: 100%;
+    margin-top: 7px;
+    padding: 8px;
+    border: 0;
+    border-radius: 5px;
+    background: #30445f;
+    color: white;
+    cursor: pointer;
+}
+
+#controls button:hover {
+    background: #456486;
+}
+
+#controls input {
+    width: 100%;
+}
+
+#controls label {
+    display: block;
+    margin-top: 10px;
+}
+
+#legend {
+    bottom: 10px;
+    left: 10px;
+    line-height: 1.8;
+}
+
+#legend canvas {
+    display: block;
+    width: 170px;
+    height: 10px;
+    border: 1px solid rgba(255,255,255,0.3);
+}
+
+#scaleLabels {
+    display: flex;
+    justify-content: space-between;
+    width: 170px;
+}
+
+@media (max-width: 620px) {
+    #info { display: none; }
+    #controls { width: 140px; padding: 8px; max-height: 60vh; }
+    #legend { font-size: 10px; padding: 8px; line-height: 1.5; }
+}
+
+#status {
+    margin-top: 8px;
+    color: #9bd6b0;
+}
+</style>
+</head>
+
+<body>
+
+<div id="info" class="panel">
+    <b>ZnO Thin Film 3D Model</b><br>
+    마우스 드래그: 회전<br>
+    스크롤: 확대 / 축소<br>
+    오른쪽 패널: 시각화 제어
+</div>
+
+<div id="controls" class="panel">
+    <b>SIMULATION CONTROL</b>
+
+    <button id="playButton">전자 이동 일시정지</button>
+
+    <label>
+        전자 이동 속도:
+        <span id="speedValue">1.0</span>
+    </label>
+    <input id="speedControl"
+           type="range"
+           min="0.2"
+           max="3"
+           step="0.1"
+           value="1">
+
+    <label>
+        입자 크기:
+        <span id="particleSizeValue">1.0</span>
+    </label>
+    <input id="particleSizeControl"
+           type="range"
+           min="0.6"
+           max="1.5"
+           step="0.1"
+           value="1">
+
+    <button id="particleButton">ZnO 입자 숨기기</button>
+    <button id="contactButton">입자 접촉부 숨기기</button>
+    <button id="fieldButton">전기장 숨기기</button>
+    <button id="electronButton">전자 숨기기</button>
+    <button id="detailButton">확대 구조 숨기기</button>
+    <button id="pathButton">전하 이동 경로 숨기기</button>
+    <button id="colorButton">입자 전기장 색 끄기</button>
+    <button id="mapButton">전기장 색상면 숨기기</button>
+    <button id="clusterButton">접촉 연결 경로 숨기기</button>
+
+    <label>보기 위치</label>
+    <button data-view="all">전체 보기</button>
+    <button data-view="left">왼쪽 전극 확대</button>
+    <button data-view="right">오른쪽 전극 확대</button>
+    <button data-view="top">위에서 보기</button>
+
+    <div id="status">모델 준비 완료</div>
+</div>
+
+<div id="legend" class="panel">
+    <b>전기장 크기 (V/grid)</b>
+    <canvas id="scaleBar" width="256" height="10"></canvas>
+    <div id="scaleLabels"><span>0</span><span id="scaleMax"></span></div>
+    <span style="color:#c77b42">■</span> 구리 전극 (계산 위치)<br>
+    <span style="color:#ffffff">→</span> 전기장 방향 (길이 = 크기)<br>
+    <span style="color:#00ffcc">○</span> 최대 전기장 위치<br>
+    <span style="color:#45baff">●</span> 입자 접촉 (개념)<br>
+    <span style="color:#ff4fd8">━</span> 접촉 연결 경로 (개념)<br>
+    <span style="color:#ffe45e">●</span> 전자 모형<br>
+    <i>실제 현미경 데이터가 아닌 개념 모델</i>
+</div>
+
+<div id="scene"></div>
+
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+    "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  }
+}
+</script>
+
+<script type="module">
+
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+
+/* =====================================================
+   1. APP.PY DATA CONNECTION
+===================================================== */
+
+const FIELD_DATA = __FIELD_DATA__;
+const ELECTRODE_SHAPE = "__ELECTRODE_SHAPE__";
+
+const container = document.getElementById("scene");
+const statusText = document.getElementById("status");
+
+function setStatus(message) {
+    statusText.textContent = message;
+}
+
+/* 계산 격자 ↔ 3D 좌표 (전극, 색상면, 화살표, 입자가 공유) */
+const NY = FIELD_DATA.E_magnitude.length;
+const NX = FIELD_DATA.E_magnitude[0].length;
+const CELL = 7.9 / NX;
+const toX = i => (i - (NX - 1) / 2) * CELL;
+const toZ = j => (j - (NY - 1) / 2) * CELL;
+const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
+const toI = x => clamp(Math.round(x / CELL + (NX - 1) / 2), 0, NX - 1);
+const toJ = z => clamp(Math.round(z / CELL + (NY - 1) / 2), 0, NY - 1);
+const isElectrode = (x, z) => FIELD_DATA.electrode[toJ(z)][toI(x)] === 1;
+
+function fieldRGB(value) {
+    const t = clamp(value / FIELD_DATA.color_max, 0, 1);
+    return FIELD_DATA.colormap[Math.min(255, Math.floor(t * 256))];
+}
+
+const scaleContext = document.getElementById("scaleBar").getContext("2d");
+FIELD_DATA.colormap.forEach((c, k) => {
+    scaleContext.fillStyle = `rgb(${c.map(v => v * 255).join(",")})`;
+    scaleContext.fillRect(k, 0, 1, 10);
+});
+document.getElementById("scaleMax").textContent =
+    FIELD_DATA.color_max.toFixed(4);
+
+/* =====================================================
+   2. BASIC THREE.JS SCENE
+===================================================== */
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color(0x101827);
+
+const camera = new THREE.PerspectiveCamera(
+    45,
+    window.innerWidth / window.innerHeight,
+    0.1,
+    1000
+);
+
+camera.position.set(10, 8, 12);
+
+const renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    alpha: false
+});
+
+renderer.setPixelRatio(
+    Math.min(window.devicePixelRatio, 2)
+);
+
+renderer.setSize(
+    window.innerWidth,
+    window.innerHeight
+);
+
+container.appendChild(renderer.domElement);
+
+const controls = new OrbitControls(
+    camera,
+    renderer.domElement
+);
+
+controls.enableDamping = true;
+controls.dampingFactor = 0.06;
+controls.minDistance = 1.5;
+controls.maxDistance = 30;
+controls.target.set(0, 0, 0);
+
+scene.add(new THREE.AmbientLight(0xffffff, 1.2));
+
+const mainLight = new THREE.DirectionalLight(
+    0xffffff,
+    2.2
+);
+
+mainLight.position.set(7, 12, 8);
+scene.add(mainLight);
+
+const fillLight = new THREE.DirectionalLight(
+    0x6daeff,
+    0.8
+);
+
+fillLight.position.set(-8, 4, -5);
+scene.add(fillLight);
+
+const grid = new THREE.GridHelper(
+    14,
+    28,
+    0x40516a,
+    0x27364c
+);
+
+grid.position.y = -0.85;
+scene.add(grid);
+
+/* =====================================================
+   3. GLASS SUBSTRATE
+===================================================== */
+
+const glassGroup = new THREE.Group();
+scene.add(glassGroup);
+
+const glassMaterial = new THREE.MeshPhysicalMaterial({
+    color: 0x8ccfff,
+    transparent: true,
+    opacity: 0.3,
+    roughness: 0.18,
+    metalness: 0,
+    transmission: 0.05
+});
+
+const glass = new THREE.Mesh(
+    new THREE.BoxGeometry(8.2, 0.35, 5.5),
+    glassMaterial
+);
+
+glass.position.set(0, -0.62, 0);
+glassGroup.add(glass);
+
+const glassEdges = new THREE.LineSegments(
+    new THREE.EdgesGeometry(glass.geometry),
+    new THREE.LineBasicMaterial({
+        color: 0x8ccfff,
+        transparent: true,
+        opacity: 0.55
+    })
+);
+
+glassEdges.position.copy(glass.position);
+glassGroup.add(glassEdges);
+
+/* =====================================================
+   4. ZNO PARTICLE FILM (개념 모델)
+===================================================== */
+
+const particleGroup = new THREE.Group();
+scene.add(particleGroup);
+
+/* 위쪽 면은 색상표와 같은 색, 옆면은 약간 어둡게 */
+const particleGeometry = new THREE.SphereGeometry(0.16, 16, 16);
+const normals = particleGeometry.attributes.normal;
+const shade = [];
+for (let k = 0; k < normals.count; k++) {
+    const s = 0.55 + 0.45 * Math.max(0, normals.getY(k));
+    shade.push(s, s, s);
+}
+particleGeometry.setAttribute(
+    "color", new THREE.Float32BufferAttribute(shade, 3)
+);
+
+const plainMaterial = new THREE.MeshStandardMaterial({
+    color: 0x9bd6b0,
+    roughness: 0.62,
+    metalness: 0.05
+});
+
+const particleRecords = [];
+
+let seed = 20261222;
+
+function random() {
+    seed = (seed * 1664525 + 1013904223) % 4294967296;
+    return seed / 4294967296;
+}
+
+for (let ix = 0; ix < 25; ix++) {
+    for (let iz = 0; iz < 17; iz++) {
+
+        const x = -3.78 + ix * 0.315 + (random() - 0.5) * 0.12;
+        const z = -2.44 + iz * 0.305 + (random() - 0.5) * 0.12;
+        const y = -0.25 + (random() - 0.5) * 0.10;
+        const radius = 0.135 + random() * 0.035;
+
+        /* 전극이 놓인 자리에는 입자를 두지 않는다 */
+        if (isElectrode(x, z)) continue;
+
+        const i = toI(x);
+        const j = toJ(z);
+
+        const fieldMaterial = new THREE.MeshBasicMaterial({
+            vertexColors: true,
+            toneMapped: false
+        });
+        fieldMaterial.color.setRGB(
+            ...fieldRGB(FIELD_DATA.E_magnitude[j][i]),
+            THREE.SRGBColorSpace
+        );
+
+        const mesh = new THREE.Mesh(particleGeometry, fieldMaterial);
+        mesh.position.set(x, y, z);
+        mesh.scale.setScalar(radius / 0.16);
+        particleGroup.add(mesh);
+
+        particleRecords.push({ mesh, x, y, z, radius, fieldMaterial });
+    }
+}
+
+/* =====================================================
+   5. PARTICLE CONTACTS AND CONNECTED PATH
+===================================================== */
+
+const contactGroup = new THREE.Group();
+scene.add(contactGroup);
+
+const clusterGroup = new THREE.Group();
+scene.add(clusterGroup);
+
+const contactMaterial = new THREE.MeshBasicMaterial({ color: 0x45baff });
+const contactGeometry = new THREE.SphereGeometry(0.035, 8, 8);
+const connectionMaterial = new THREE.LineBasicMaterial({
+    color: 0x45baff,
+    transparent: true,
+    opacity: 0.7
+});
+const pathMaterial = new THREE.MeshBasicMaterial({ color: 0xff4fd8 });
+
+function clearGroup(group) {
+    [...group.children].forEach(o => {
+        group.remove(o);
+        if (o.geometry !== contactGeometry) o.geometry.dispose();
+    });
+}
+
+/* 구 표면이 겹치면 접촉으로 판정하고,
+   왼쪽 전극 → 오른쪽 전극의 연결 경로를 너비 우선 탐색으로 찾는다. */
+function buildContacts(scale) {
+
+    clearGroup(contactGroup);
+    clearGroup(clusterGroup);
+
+    const neighbors = particleRecords.map(() => []);
+    const linePoints = [];
+
+    for (let i = 0; i < particleRecords.length; i++) {
+        const a = particleRecords[i];
+
+        for (let j = i + 1; j < particleRecords.length; j++) {
+            const b = particleRecords[j];
+            const d = Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z);
+
+            if (d > (a.radius + b.radius) * scale) continue;
+
+            neighbors[i].push(j);
+            neighbors[j].push(i);
+            linePoints.push(a.mesh.position, b.mesh.position);
+
+            const dot = new THREE.Mesh(contactGeometry, contactMaterial);
+            dot.position.addVectors(a.mesh.position, b.mesh.position)
+                .multiplyScalar(0.5);
+            dot.position.y += 0.14;
+            contactGroup.add(dot);
+        }
+    }
+
+    contactGroup.add(new THREE.LineSegments(
+        new THREE.BufferGeometry().setFromPoints(linePoints),
+        connectionMaterial
+    ));
+
+    const touches = (p, side) => {
+        const reach = p.radius * scale + CELL;
+        const x = p.x + side * reach;
+        return isElectrode(x, p.z) && Math.sign(x) === side;
+    };
+
+    const previous = new Map();
+    const queue = [];
+
+    particleRecords.forEach((p, k) => {
+        if (touches(p, -1)) {
+            previous.set(k, null);
+            queue.push(k);
+        }
+    });
+
+    let end = null;
+
+    for (let head = 0; head < queue.length && end === null; head++) {
+        const k = queue[head];
+
+        if (touches(particleRecords[k], 1)) {
+            end = k;
+            break;
+        }
+
+        neighbors[k].forEach(n => {
+            if (!previous.has(n)) {
+                previous.set(n, k);
+                queue.push(n);
+            }
+        });
+    }
+
+    if (end === null) return false;
+
+    const points = [];
+    for (let k = end; k !== null; k = previous.get(k)) {
+        points.push(particleRecords[k].mesh.position.clone()
+            .add(new THREE.Vector3(0, 0.2, 0)));
+    }
+
+    for (let k = 1; k < points.length; k++) {
+        const segment = new THREE.LineCurve3(points[k - 1], points[k]);
+        clusterGroup.add(new THREE.Mesh(
+            new THREE.TubeGeometry(segment, 1, 0.028, 6, false),
+            pathMaterial
+        ));
+    }
+
+    return true;
+}
+
+const connected = buildContacts(1);
+
+/* =====================================================
+   6. COPPER ELECTRODES (계산에 쓴 격자 위치 그대로)
+===================================================== */
+
+const electrodeGroup = new THREE.Group();
+scene.add(electrodeGroup);
+
+const electrodeMaterial = new THREE.MeshStandardMaterial({
+    color: 0xc77b42,
+    metalness: 0.55,
+    roughness: 0.32
+});
+
+/* 열마다 이어진 전극 칸을 하나의 상자로 만든다 */
+for (let i = 0; i < NX; i++) {
+    let start = null;
+
+    for (let j = 0; j <= NY; j++) {
+        const on = j < NY && FIELD_DATA.electrode[j][i] === 1;
+
+        if (on && start === null) start = j;
+
+        if (!on && start !== null) {
+            const box = new THREE.Mesh(
+                new THREE.BoxGeometry(CELL, 0.45, (j - start) * CELL),
+                electrodeMaterial
+            );
+            box.position.set(toX(i), -0.2, toZ((start + j - 1) / 2));
+            electrodeGroup.add(box);
+            start = null;
+        }
+    }
+}
+
+/* =====================================================
+   7. FIELD MAP AND ARROWS
+===================================================== */
+
+/* 2D 그래프와 같은 색상표의 전기장 색상면 */
+const pixels = new Uint8Array(NX * NY * 4);
+
+for (let j = 0; j < NY; j++) {
+    for (let i = 0; i < NX; i++) {
+        const c = fieldRGB(FIELD_DATA.E_magnitude[j][i]);
+        pixels.set(
+            [c[0] * 255, c[1] * 255, c[2] * 255, 255],
+            (j * NX + i) * 4
+        );
+    }
+}
+
+const mapTexture = new THREE.DataTexture(pixels, NX, NY);
+mapTexture.colorSpace = THREE.SRGBColorSpace;
+mapTexture.needsUpdate = true;
+
+const fieldMap = new THREE.Mesh(
+    new THREE.PlaneGeometry(NX * CELL, NY * CELL),
+    new THREE.MeshBasicMaterial({
+        map: mapTexture,
+        side: THREE.DoubleSide,
+        toneMapped: false
+    })
+);
+
+/* 평면을 눕히면 텍스처의 j 방향이 -z가 되므로 뒤집는다 */
+fieldMap.rotation.x = -Math.PI / 2;
+mapTexture.repeat.y = -1;
+mapTexture.offset.y = 1;
+mapTexture.wrapT = THREE.RepeatWrapping;
+fieldMap.position.y = -0.43;
+scene.add(fieldMap);
+
+const fieldGroup = new THREE.Group();
+scene.add(fieldGroup);
+
+function createFieldArrows() {
+
+    const { Ex, Ey, E_magnitude, electrode } = FIELD_DATA;
+    const white = new THREE.Color(0xffffff);
+
+    let best = { value: 0, i: 0, j: 0 };
+
+    for (let j = 1; j < NY - 1; j++) {
+        for (let i = 1; i < NX - 1; i++) {
+
+            if (electrode[j][i]) continue;
+
+            const value = E_magnitude[j][i];
+            if (value > best.value) best = { value, i, j };
+
+            /* 전극 주변은 촘촘하게, 먼 곳은 성기게 */
+            let near = false;
+            for (let dj = -6; dj <= 6 && !near; dj += 2) {
+                for (let di = -6; di <= 6; di++) {
+                    if (electrode[j + dj]?.[i + di]) {
+                        near = true;
+                        break;
+                    }
+                }
+            }
+
+            const step = near ? 4 : 8;
+            if (i % step !== 2 || j % step !== 2 || value < 1e-6) continue;
+
+            const length = 0.1 + 0.4 *
+                Math.sqrt(clamp(value / FIELD_DATA.color_max, 0, 1));
+
+            fieldGroup.add(new THREE.ArrowHelper(
+                new THREE.Vector3(Ex[j][i], 0, Ey[j][i]).normalize(),
+                new THREE.Vector3(toX(i), 0.08, toZ(j)),
+                length,
+                white,
+                length * 0.4,
+                length * 0.24
+            ));
+        }
+    }
+
+    const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(0.16, 0.022, 8, 32),
+        new THREE.MeshBasicMaterial({ color: 0x00ffcc })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.set(toX(best.i), 0.14, toZ(best.j));
+    fieldGroup.add(ring);
+
+    setStatus(
+        "전기장 연결 완료 · " +
+        (connected ? "접촉 연결 경로 있음" : "접촉 연결 경로 없음")
+    );
+}
+
+createFieldArrows();
+
+/* =====================================================
+   8. ENLARGED PARTICLE STRUCTURE
+===================================================== */
+
+const detailGroup = new THREE.Group();
+scene.add(detailGroup);
+
+const detailCenter = new THREE.Vector3(
+    1.9,
+    2.1,
+    0
+);
+
+const detailBackground = new THREE.Mesh(
+    new THREE.BoxGeometry(3.3, 2.5, 0.12),
+    new THREE.MeshBasicMaterial({
+        color: 0x1a2c43,
+        transparent: true,
+        opacity: 0.75
+    })
+);
+
+detailBackground.position.copy(detailCenter);
+detailGroup.add(detailBackground);
+
+const detailTitle = new THREE.Group();
+detailGroup.add(detailTitle);
+
+const detailParticlePositions = [
+    [-0.95, 0.45, 0.12],
+    [-0.35, 0.45, 0.12],
+    [0.25, 0.45, 0.12],
+    [0.85, 0.45, 0.12],
+    [-0.65, -0.25, 0.12],
+    [-0.05, -0.25, 0.12],
+    [0.55, -0.25, 0.12]
+];
+
+const detailParticles = [];
+
+detailParticlePositions.forEach((p, index) => {
+
+    const geometry = new THREE.SphereGeometry(
+        0.27,
+        24,
+        24
+    );
+
+    const material = new THREE.MeshStandardMaterial({
+        color: index === 5 ? 0x7fc8a0 : 0x9bd6b0,
+        roughness: 0.48
+    });
+
+    const sphere = new THREE.Mesh(
+        geometry,
+        material
+    );
+
+    sphere.position.set(
+        detailCenter.x + p[0],
+        detailCenter.y + p[1],
+        detailCenter.z + p[2]
+    );
+
+    detailGroup.add(sphere);
+    detailParticles.push(sphere);
+});
+
+/* =====================================================
+   9. ENLARGED CONTACT REGIONS
+===================================================== */
+
+const detailContactGroup = new THREE.Group();
+detailGroup.add(detailContactGroup);
+
+const detailConnections = [
+    [0, 1],
+    [1, 2],
+    [2, 3],
+    [0, 4],
+    [1, 4],
+    [1, 5],
+    [2, 5],
+    [2, 6],
+    [3, 6],
+    [4, 5],
+    [5, 6]
+];
+
+detailConnections.forEach(([a, b]) => {
+
+    const pa = detailParticlePositions[a];
+    const pb = detailParticlePositions[b];
+
+    const start = new THREE.Vector3(
+        detailCenter.x + pa[0],
+        detailCenter.y + pa[1],
+        detailCenter.z + 0.12
+    );
+
+    const end = new THREE.Vector3(
+        detailCenter.x + pb[0],
+        detailCenter.y + pb[1],
+        detailCenter.z + 0.12
+    );
+
+    const geometry =
+        new THREE.BufferGeometry().setFromPoints([
+            start,
+            end
+        ]);
+
+    const line = new THREE.Line(
+        geometry,
+        new THREE.LineBasicMaterial({
+            color: 0x45baff,
+            transparent: true,
+            opacity: 0.65
+        })
+    );
+
+    detailContactGroup.add(line);
+});
+
+/* =====================================================
+   10. CONCEPTUAL CHARGE PATH
+===================================================== */
+
+const pathGroup = new THREE.Group();
+scene.add(pathGroup);
+
+const pathPoints = [
+    new THREE.Vector3(-0.95, 0.45, 0.35),
+    new THREE.Vector3(-0.65, -0.25, 0.35),
+    new THREE.Vector3(-0.35, 0.45, 0.35),
+    new THREE.Vector3(-0.05, -0.25, 0.35),
+    new THREE.Vector3(0.25, 0.45, 0.35),
+    new THREE.Vector3(0.55, -0.25, 0.35),
+    new THREE.Vector3(0.85, 0.45, 0.35)
+];
+
+const translatedPathPoints = pathPoints.map(p =>
+    new THREE.Vector3(
+        p.x + detailCenter.x,
+        p.y + detailCenter.y,
+        p.z + detailCenter.z
+    )
+);
+
+const pathCurve = new THREE.CatmullRomCurve3(
+    translatedPathPoints
+);
+
+const chargePath = new THREE.Mesh(
+    new THREE.TubeGeometry(
+        pathCurve,
+        100,
+        0.025,
+        8,
+        false
+    ),
+    new THREE.MeshStandardMaterial({
+        color: 0xffd84a,
+        emissive: 0xffa000,
+        emissiveIntensity: 0.6
+    })
+);
+
+pathGroup.add(chargePath);
+
+/* =====================================================
+   11. ELECTRON PARTICLES
+===================================================== */
+
+const electronGroup = new THREE.Group();
+scene.add(electronGroup);
+
+const electronGeometry = new THREE.SphereGeometry(
+    0.085,
+    16,
+    16
+);
+
+const electronMaterial = new THREE.MeshStandardMaterial({
+    color: 0xffe45e,
+    emissive: 0xffb000,
+    emissiveIntensity: 1.4
+});
+
+const electrons = [];
+
+for (let n = 0; n < 24; n++) {
+
+    const mesh = new THREE.Mesh(
+        electronGeometry,
+        electronMaterial
+    );
+
+    const z = -2 + random() * 4;
+
+    const x = -3 + random() * 6;
+
+    mesh.position.set(
+        x,
+        0.05,
+        z
+    );
+
+    electronGroup.add(mesh);
+
+    electrons.push({
+        mesh,
+        x,
+        z,
+        phase: random() * 6.28
+    });
+}
+
+function getField(x, z) {
+
+    if (!FIELD_DATA || !FIELD_DATA.Ex) {
+        return { ex: 0, ey: 0 };
+    }
+
+    const i = toI(x);
+    const j = toJ(z);
+
+    return {
+        ex: FIELD_DATA.Ex[j][i],
+        ey: FIELD_DATA.Ey[j][i]
+    };
+}
+
+/* =====================================================
+   12. USER INTERFACE
+===================================================== */
+
+let playing = true;
+let speed = 1;
+
+let particlesVisible = true;
+let contactsVisible = true;
+let fieldVisible = true;
+let electronsVisible = true;
+let detailVisible = true;
+let pathVisible = true;
+
+const playButton =
+    document.getElementById("playButton");
+
+playButton.onclick = () => {
+
+    playing = !playing;
+
+    playButton.textContent = playing
+        ? "전자 이동 일시정지"
+        : "전자 이동 재생";
+
+    setStatus(
+        playing ? "전자 이동 재생 중" : "전자 이동 일시정지"
+    );
+};
+
+const speedControl =
+    document.getElementById("speedControl");
+
+speedControl.oninput = () => {
+
+    speed = Number(speedControl.value);
+
+    document.getElementById(
+        "speedValue"
+    ).textContent = speed.toFixed(1);
+};
+
+const particleSizeControl =
+    document.getElementById("particleSizeControl");
+
+particleSizeControl.oninput = () => {
+
+    const scale = Number(particleSizeControl.value);
+
+    document.getElementById(
+        "particleSizeValue"
+    ).textContent = scale.toFixed(1);
+
+    particleRecords.forEach(p => {
+        p.mesh.scale.setScalar(
+            scale * p.radius / 0.16
+        );
+    });
+
+    const found = buildContacts(scale);
+    setStatus(found ? "접촉 연결 경로 있음" : "접촉 연결 경로 없음");
+};
+
+function toggle(id, apply, onText, offText) {
+    const button = document.getElementById(id);
+    let on = true;
+    button.onclick = () => {
+        on = !on;
+        apply(on);
+        button.textContent = on ? onText : offText;
+    };
+}
+
+toggle("colorButton", on => particleRecords.forEach(p => {
+    p.mesh.material = on ? p.fieldMaterial : plainMaterial;
+}), "입자 전기장 색 끄기", "입자 전기장 색 켜기");
+
+toggle("mapButton", on => { fieldMap.visible = on; },
+    "전기장 색상면 숨기기", "전기장 색상면 보기");
+
+toggle("clusterButton", on => { clusterGroup.visible = on; },
+    "접촉 연결 경로 숨기기", "접촉 연결 경로 보기");
+
+const views = {
+    all:   { position: [8, 8, 10],       target: [0, 0.3, 0] },
+    left:  { position: [-2.2, 3.2, 3],   target: [toX(9), 0, 0] },
+    right: { position: [2.2, 3.2, 3],    target: [toX(NX - 10), 0, 0] },
+    top:   { position: [0, 11.5, 0.01],  target: [0, 0, 0] }
+};
+
+function setView(name) {
+    camera.position.set(...views[name].position);
+    controls.target.set(...views[name].target);
+    controls.update();
+
+    /* 확대 보기에서는 떠 있는 확대 구조가 시야를 가리지 않게 한다 */
+    if (name !== "all" && detailVisible) {
+        document.getElementById("detailButton").click();
+    }
+}
+
+document.querySelectorAll("[data-view]").forEach(button => {
+    button.onclick = () => setView(button.dataset.view);
+});
+
+document.getElementById("particleButton").onclick = () => {
+
+    particlesVisible = !particlesVisible;
+
+    particleGroup.visible = particlesVisible;
+
+    document.getElementById(
+        "particleButton"
+    ).textContent = particlesVisible
+        ? "ZnO 입자 숨기기"
+        : "ZnO 입자 보기";
+};
+
+document.getElementById("contactButton").onclick = () => {
+
+    contactsVisible = !contactsVisible;
+
+    contactGroup.visible = contactsVisible;
+
+    document.getElementById(
+        "contactButton"
+    ).textContent = contactsVisible
+        ? "입자 접촉부 숨기기"
+        : "입자 접촉부 보기";
+};
+
+document.getElementById("fieldButton").onclick = () => {
+
+    fieldVisible = !fieldVisible;
+
+    fieldGroup.visible = fieldVisible;
+
+    document.getElementById(
+        "fieldButton"
+    ).textContent = fieldVisible
+        ? "전기장 숨기기"
+        : "전기장 보기";
+};
+
+document.getElementById("electronButton").onclick = () => {
+
+    electronsVisible = !electronsVisible;
+
+    electronGroup.visible = electronsVisible;
+
+    document.getElementById(
+        "electronButton"
+    ).textContent = electronsVisible
+        ? "전자 숨기기"
+        : "전자 보기";
+};
+
+document.getElementById("detailButton").onclick = () => {
+
+    detailVisible = !detailVisible;
+
+    detailGroup.visible = detailVisible;
+    pathGroup.visible = pathVisible && detailVisible;
+
+    document.getElementById(
+        "detailButton"
+    ).textContent = detailVisible
+        ? "확대 구조 숨기기"
+        : "확대 구조 보기";
+};
+
+document.getElementById("pathButton").onclick = () => {
+
+    pathVisible = !pathVisible;
+
+    pathGroup.visible = pathVisible && detailVisible;
+
+    document.getElementById(
+        "pathButton"
+    ).textContent = pathVisible
+        ? "전하 이동 경로 숨기기"
+        : "전하 이동 경로 보기";
+};
+
+/* =====================================================
+   13. ANIMATION
+===================================================== */
+
+const clock = new THREE.Clock();
+
+function animate() {
+
+    requestAnimationFrame(animate);
+
+    const dt = Math.min(
+        clock.getDelta(),
+        0.05
+    );
+
+    if (playing) {
+
+        electrons.forEach(e => {
+
+            const field = getField(e.x, e.z);
+
+            const strength = Math.hypot(
+                field.ex,
+                field.ey
+            );
+
+            if (strength > 0.000001) {
+
+                // 전자는 전기장 방향과 반대 방향으로 이동하는
+                // 개념적 시각화로 표현
+                const dx = -field.ex / strength;
+                const dz = -field.ey / strength;
+
+                e.x += dx * speed * dt * 0.55;
+                e.z += dz * speed * dt * 0.55;
+            }
+
+            if (
+                Math.abs(e.x) > 3.8 ||
+                Math.abs(e.z) > 2.5 ||
+                isElectrode(e.x, e.z)
+            ) {
+
+                e.x = 3.0;
+                e.z = -2 + random() * 4;
+            }
+
+            e.mesh.position.set(
+                e.x,
+                0.05,
+                e.z
+            );
+        });
+    }
+
+    controls.update();
+
+    renderer.render(
+        scene,
+        camera
+    );
+}
+
+animate();
+
+/* =====================================================
+   14. WINDOW RESIZE
+===================================================== */
+
+window.addEventListener("resize", () => {
+
+    camera.aspect =
+        window.innerWidth / window.innerHeight;
+
+    camera.updateProjectionMatrix();
+
+    renderer.setSize(
+        window.innerWidth,
+        window.innerHeight
+    );
+});
+
+</script>
+</body>
+</html>
