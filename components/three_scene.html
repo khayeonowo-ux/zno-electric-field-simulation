@@ -227,6 +227,56 @@ window.setElectrodeShape = function(shape) {
 const axes = new THREE.AxesHelper(5);
 scene.add(axes);
 
+// 전기장 화살표 그룹
+const fieldGroup = new THREE.Group();
+scene.add(fieldGroup);
+
+// 전기장 화살표 생성
+function createFieldArrows() {
+
+    // 이전 화살표 제거
+    while (fieldGroup.children.length > 0) {
+        const arrow = fieldGroup.children[0];
+        fieldGroup.remove(arrow);
+    }
+
+    // 전극 사이에 화살표 배치
+    for (let x = -3.5; x <= 3.5; x += 0.8) {
+        for (let z = -1.8; z <= 1.8; z += 0.9) {
+
+            const origin = new THREE.Vector3(
+                x,
+                0.2,
+                z
+            );
+
+            // 왼쪽에서 오른쪽으로 향하는 개념적 방향
+            const direction = new THREE.Vector3(1, 0, 0);
+
+            const length = 0.55;
+
+            const arrow = new THREE.ArrowHelper(
+                direction,
+                origin,
+                length,
+                0xffcc33,
+                0.18,
+                0.12
+            );
+
+            fieldGroup.add(arrow);
+        }
+    }
+}
+
+// 화살표 표시
+createFieldArrows();
+
+// 전기장 표시 켜기 / 끄기
+window.setFieldVisible = function(visible) {
+    fieldGroup.visible = visible;
+};
+
 // 화면 크기 대응
 window.addEventListener("resize", () => {
     camera.aspect = window.innerWidth / window.innerHeight;
