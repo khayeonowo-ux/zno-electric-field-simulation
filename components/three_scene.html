@@ -56,8 +56,9 @@ body {
 <script type="module">
 
 import * as THREE from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";    
+// Streamlit에서 전달받을 전기장 계산 데이터
+const FIELD_DATA = __FIELD_DATA__;
 const container = document.getElementById("scene");
 
 const scene = new THREE.Scene();
@@ -227,41 +228,82 @@ window.setElectrodeShape = function(shape) {
 const axes = new THREE.AxesHelper(5);
 scene.add(axes);
 
-// 전기장 화살표 그룹
+
+// 계산 결과를 표시할 전기장 화살표 그룹
 const fieldGroup = new THREE.Group();
 scene.add(fieldGroup);
 
-// 전기장 화살표 생성
+// 실제 계산 결과로 화살표 생성
 function createFieldArrows() {
 
-    // 이전 화살표 제거
     while (fieldGroup.children.length > 0) {
-        const arrow = fieldGroup.children[0];
-        fieldGroup.remove(arrow);
+        const object = fieldGroup.children[0];
+        fieldGroup.remove(object);
+        object.dispose?.();
     }
 
-    // 전극 사이에 화살표 배치
-    for (let x = -3.5; x <= 3.5; x += 0.8) {
-        for (let z = -1.8; z <= 1.8; z += 0.9) {
+    if (!FIELD_DATA) return;
+
+    const Ex = FIELD_DATA.Ex;
+    const Ey = FIELD_DATA.Ey;
+    const magnitude = FIELD_DATA.E_magnitude;
+
+    const ny = Ex.length;
+    const nx = Ex[0].length;
+
+    const maxField = Math.max(...magnitude.flat());
+
+    if (maxField === 0) return;
+
+    // 너무 촘촘하지 않도록 일정 간격으로 표시
+    const stepX = 6;
+    const stepY = 5;
+
+    for (let j = 2; j < ny - 2; j += stepY) {
+        for (let i = 2; i < nx - 2; i += stepX) {
+
+            const ex = Ex[j][i];
+            const ey = Ey[j][i];
+            const strength = magnitude[j][i];
+
+            const direction = new THREE.Vector3(
+                ex, 0, ey
+            );
+
+            if (direction.length() === 0) continue;
+
+            direction.normalize();
+
+            const ratio = strength / maxField;
+
+            // 계산값에 따라 화살표 길이 변경
+            const length = 0.25 + ratio * 0.65;
+
+            // 파란색에서 빨간색으로 색상 변화
+            const color = new THREE.Color();
+            color.setHSL(
+                0.66 * (1 - ratio),
+                1,
+                0.5
+            );
+
+            // 계산 격자를 3D 모델의 X-Z 평면에 대응
+            const x = -3.7 + (i / (nx - 1)) * 7.4;
+            const z = -2.2 + (j / (ny - 1)) * 4.4;
 
             const origin = new THREE.Vector3(
                 x,
-                0.2,
+                0.15,
                 z
             );
-
-            // 왼쪽에서 오른쪽으로 향하는 개념적 방향
-            const direction = new THREE.Vector3(1, 0, 0);
-
-            const length = 0.55;
 
             const arrow = new THREE.ArrowHelper(
                 direction,
                 origin,
                 length,
-                0xffcc33,
-                0.18,
-                0.12
+                color,
+                0.15,
+                0.09
             );
 
             fieldGroup.add(arrow);
@@ -269,13 +311,12 @@ function createFieldArrows() {
     }
 }
 
-// 화살표 표시
 createFieldArrows();
 
-// 전기장 표시 켜기 / 끄기
 window.setFieldVisible = function(visible) {
     fieldGroup.visible = visible;
 };
+
 
 // 화면 크기 대응
 window.addEventListener("resize", () => {
