@@ -9,40 +9,28 @@ def solve_electric_field(
     iterations=10000,
     tolerance=1e-6
 ):
-    """
-    2차원 라플라스 방정식을 이용한 전기장 근사 계산.
-    실제 ZnO 입자 내부의 전류나 전하 이동을 직접 계산하지는 않음.
-    """
+    # 전위 배열 초기화
+    potential = np.zeros((ny, nx), dtype=float)
 
-    V = np.zeros((ny, nx), dtype=float)
-
-    # 전극 위치 및 전위 설정
+    # 전극 위치
     left_x = 5
     right_x = nx - 6
 
-    left_y_start = ny // 3
-    left_y_end = 2 * ny // 3
+    center_y = ny // 2
+    electrode_height = ny // 3
 
-    right_y_start = ny // 3
-    right_y_end = 2 * ny // 3
+    y_start = center_y - electrode_height // 2
+    y_end = center_y + electrode_height // 2
 
     # 전극 마스크
     electrode_mask = np.zeros((ny, nx), dtype=bool)
 
-    electrode_mask[
-        left_y_start:left_y_end,
-        left_x
-    ] = True
+    electrode_mask[y_start:y_end, left_x] = True
+    electrode_mask[y_start:y_end, right_x] = True
 
-    electrode_mask[
-        right_y_start:right_y_end,
-        right_x
-    ] = True
-
-    # 돌출 전극 형상
-    if electrode_shape == "돌출 전극":
+    # 돌출된 전극 형상
+    if electrode_shape in ["돌출된 전극", "돌출 전극"]:
         protrusion_height = 12
-        center_y = ny // 2
 
         electrode_mask[
             center_y - protrusion_height:center_y + protrusion_height,
@@ -54,9 +42,7 @@ def solve_electric_field(
             right_x - 7:right_x + 1
         ] = True
 
-    # 왼쪽 전극은 voltage, 오른쪽 전극은 0V
-    fixed_mask = electrode_mask.copy()
-
+    # 왼쪽과 오른쪽 전극 구분
     left_mask = np.zeros((ny, nx), dtype=bool)
     right_mask = np.zeros((ny, nx), dtype=bool)
 
@@ -66,49 +52,50 @@ def solve_electric_field(
     left_electrode = electrode_mask & left_mask
     right_electrode = electrode_mask & right_mask
 
-    V[left_electrode] = voltage
-    V[right_electrode] = 0.0
+    # 전극 전위 지정
+    potential[left_electrode] = voltage
+    potential[right_electrode] = 0.0
 
-    # 반복 계산: 라플라스 방정식
+    # 전위 계산
     converged = False
-    used_iterations = 0
+    iterations_used = 0
 
     for step in range(iterations):
-        old_V = V.copy()
+        old_potential = potential.copy()
 
-        V[1:-1, 1:-1] = 0.25 * (
-            old_V[1:-1, 2:]
-            + old_V[1:-1, :-2]
-            + old_V[2:, 1:-1]
-            + old_V[:-2, 1:-1]
+        potential[1:-1, 1:-1] = 0.25 * (
+            old_potential[1:-1, 2:]
+            + old_potential[1:-1, :-2]
+            + old_potential[2:, 1:-1]
+            + old_potential[:-2, 1:-1]
         )
 
+        # 바깥 경계의 절연 조건 근사
+        potential[0, :] = potential[1, :]
+        potential[-1, :] = potential[-2, :]
+        potential[:, 0] = potential[:, 1]
+        potential[:, -1] = potential[:, -2]
+
         # 전극 전위 유지
-        V[left_electrode] = voltage
-        V[right_electrode] = 0.0
+        potential[left_electrode] = voltage
+        potential[right_electrode] = 0.0
 
-        # 가장자리에서 법선 방향 전위 변화가 작다고 가정
-        V[0, :] = V[1, :]
-        V[-1, :] = V[-2, :]
-        V[:, 0] = V[:, 1]
-        V[:, -1] = V[:, -2]
+        difference = np.max(
+            np.abs(potential - old_potential)
+        )
 
-        # 전극 전위 재적용
-        V[left_electrode] = voltage
-        V[right_electrode] = 0.0
-
-        difference = np.max(np.abs(V - old_V))
-        used_iterations = step + 1
+        iterations_used = step + 1
 
         if difference < tolerance:
             converged = True
             break
 
     # 전기장 계산: E = -grad(V)
-    Ey, Ex = np.gradient(-V)
+    Ey, Ex = np.gradient(-potential)
+
     E_magnitude = np.sqrt(Ex**2 + Ey**2)
 
-    # 전극 내부는 분석에서 제외
+    # 전극 영역을 제외한 전기장 통계
     analysis_mask = ~electrode_mask
     field_values = E_magnitude[analysis_mask]
 
@@ -116,14 +103,14 @@ def solve_electric_field(
     average_field = float(np.mean(field_values))
     percentile_95 = float(np.percentile(field_values, 95))
 
-    concentration_ratio = (
-        max_field / average_field
-        if average_field > 0
-        else 0.0
-    )
+    if average_field > 0:
+        concentration_ratio = max_field / average_field
+    else:
+        concentration_ratio = 0.0
 
     return {
-        "V": V,
+        "potential": potential,
+        "V": potential,
         "Ex": Ex,
         "Ey": Ey,
         "E_magnitude": E_magnitude,
@@ -131,6 +118,7 @@ def solve_electric_field(
         "average_field": average_field,
         "percentile_95": percentile_95,
         "concentration_ratio": concentration_ratio,
-        "iterations": used_iterations,
+        "iterations_used": iterations_used,
+        "iterations": iterations_used,
         "converged": converged,
     }
