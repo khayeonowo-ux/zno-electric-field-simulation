@@ -122,7 +122,10 @@ if scene_path.exists():
         "const FIELD_DATA = __FIELD_DATA__;",
         "const FIELD_DATA = " + data_string + ";"
     )
-
+html = html.replace(
+    'const ELECTRODE_SHAPE = "__ELECTRODE_SHAPE__";',
+    'const ELECTRODE_SHAPE = "' + electrode + '";'
+)
     st.divider()
     st.subheader("5. 3D 박막 구조와 전기장")
 
