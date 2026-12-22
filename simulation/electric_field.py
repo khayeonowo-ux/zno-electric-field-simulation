@@ -8,7 +8,8 @@ def solve_electric_field(
     ny=80,
     iterations=10000,
     tolerance=1e-6,
-    omega=1.75
+    omega=1.75,
+    electrode_offset=5
 ):
     """
     SOR(Successive Over-Relaxation) 방식으로 전위를 계산한다.
@@ -29,8 +30,10 @@ def solve_electric_field(
     potential = np.zeros((ny, nx), dtype=float)
 
     # 2. 전극 위치 설정
-    left_x = 5
-    right_x = nx - 6
+    # electrode_offset: 바깥 경계에서 전극까지의 격자 칸 수
+    # (기본값 5. 전극 간격만 바꾸는 대조 계산에 사용)
+    left_x = electrode_offset
+    right_x = nx - 1 - electrode_offset
 
     center_y = ny // 2
     electrode_height = ny // 3
