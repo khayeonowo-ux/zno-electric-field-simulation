@@ -1,266 +1,131 @@
+import json
+from pathlib import Path
 
+import matplotlib.pyplot as plt
 import streamlit as st
 import streamlit.components.v1 as components
-import matplotlib.pyplot as plt
-import numpy as np
-import json
 
-from pathlib import Path
 from simulation.electric_field import solve_electric_field
 
 
-# 페이지 설정
-st.set_page_config(
-    page_title="ZnO Electric Field Simulation",
-    page_icon="⚡",
-    layout="wide"
+st.set_page_config(page_title="ZnO Electric Field Simulation", page_icon="⚡", layout="wide")
+st.title("⚡ ZnO 박막 전기장 분포 시뮬레이션")
+st.caption("전극 형상에 따른 전위 및 전기장 분포의 개념적 비교")
+st.info(
+    "균일한 매질을 가정하고 라플라스 방정식으로 전위를 근사 계산합니다. "
+    "실제 ZnO 입자별 전도도, 접촉 저항, 전류량 또는 전자의 개별 운동을 계산하는 모델은 아닙니다."
 )
 
-st.title("⚡ ZnO Thin Film 3D Simulation")
-st.caption("전극 구조에 따른 전기장 분포와 박막 내부 전하 이동 탐구")
-
-
-# 1. 시뮬레이션 조건
-st.divider()
 st.subheader("1. 시뮬레이션 조건")
+c1, c2 = st.columns(2)
+with c1:
+    voltage = st.slider("인가 전압 (V)", 0.1, 5.0, 1.0, 0.1)
+with c2:
+    electrode = st.selectbox("3D 화면에 표시할 전극 구조", ["평평한 전극", "돌출된 전극"])
 
-col1, col2 = st.columns(2)
+with st.spinner("전기장 분포를 계산하고 있습니다..."):
+    flat = solve_electric_field(voltage=voltage, electrode_shape="평평한 전극")
+    protruding = solve_electric_field(voltage=voltage, electrode_shape="돌출된 전극")
+selected = flat if electrode == "평평한 전극" else protruding
 
-with col1:
-    voltage = st.slider(
-        "인가 전압 (V)",
-        0.1, 5.0, 1.0, 0.1
-    )
-
-with col2:
-    electrode = st.selectbox(
-        "전극 구조",
-        ["평평한 전극", "돌출된 전극"]
-    )
-
-
-# 2. 선택한 전극 구조 계산
-result = solve_electric_field(
-    voltage=voltage,
-    electrode_shape=electrode
-)
-
-
-# 3. 2D 전위 분포
 st.divider()
-st.subheader("2. 전위 분포")
+st.subheader("2. 전위 분포 비교")
+fig, axes = plt.subplots(1, 2, figsize=(12, 4), constrained_layout=True)
+for ax, result, title in zip(axes, [flat, protruding], ["평평한 전극", "돌출된 전극"]):
+    im = ax.imshow(result["potential"], origin="lower", cmap="viridis",
+                   vmin=0, vmax=voltage, aspect="auto")
+    ax.set_title(title)
+    ax.set_xlabel("X (격자)")
+    ax.set_ylabel("Y (격자)")
+fig.colorbar(im, ax=axes, label="전위 (V)", shrink=0.85)
+st.pyplot(fig)
+plt.close(fig)
 
-fig1, ax1 = plt.subplots()
+st.subheader("3. 전기장 크기 비교")
+fig, axes = plt.subplots(1, 2, figsize=(12, 4), constrained_layout=True)
+field_max = max(float(flat["E_magnitude"].max()), float(protruding["E_magnitude"].max()))
+for ax, result, title in zip(axes, [flat, protruding], ["평평한 전극", "돌출된 전극"]):
+    im = ax.imshow(result["E_magnitude"], origin="lower", cmap="inferno",
+                   vmin=0, vmax=field_max, aspect="auto")
+    ax.set_title(title)
+    ax.set_xlabel("X (격자)")
+    ax.set_ylabel("Y (격자)")
+fig.colorbar(im, ax=axes, label="전기장 크기 (V/grid)", shrink=0.85)
+st.pyplot(fig)
+plt.close(fig)
 
-plot1 = ax1.imshow(
-    result["potential"],
-    origin="lower",
-    cmap="viridis",
-    aspect="auto"
-)
-
-ax1.set_title("Electric Potential Distribution")
-ax1.set_xlabel("X position")
-ax1.set_ylabel("Y position")
-
-fig1.colorbar(plot1, ax=ax1, label="Voltage (V)")
-st.pyplot(fig1)
-plt.close(fig1)
-
-
-# 4. 2D 전기장 분포
-st.subheader("3. 전기장 분포")
-
-fig2, ax2 = plt.subplots()
-
-plot2 = ax2.imshow(
-    result["E_magnitude"],
-    origin="lower",
-    cmap="inferno",
-    aspect="auto"
-)
-
-ax2.set_title("Electric Field Magnitude")
-ax2.set_xlabel("X position")
-ax2.set_ylabel("Y position")
-
-fig2.colorbar(
-    plot2,
-    ax=ax2,
-    label="Electric Field (V/grid unit)"
-)
-
-st.pyplot(fig2)
-plt.close(fig2)
-
-
-# 5. 선택한 전극의 분석 결과
 st.divider()
-st.subheader("4. 선택한 전극의 분석 결과")
-
-c1, c2, c3 = st.columns(3)
-
-c1.metric(
-    "최대 전기장",
-    f'{result["max_field"]:.4f}'
+st.subheader("4. 선택한 전극 구조의 계산값")
+m1, m2, m3 = st.columns(3)
+m1.metric("최대 전기장", f'{selected["max_field"]:.4f} V/grid')
+m2.metric("평균 전기장", f'{selected["average_field"]:.4f} V/grid')
+m3.metric("최대/평균 비율", f'{selected["concentration_ratio"]:.3f}')
+st.caption(
+    f'95백분위 전기장: {selected["percentile_95"]:.4f} V/grid · '
+    f'반복 횟수: {selected["iterations_used"]:,}회 · '
+    f'수렴 여부: {"수렴" if selected["converged"] else "반복 한도 내 미수렴"}'
 )
 
-c2.metric(
-    "평균 전기장",
-    f'{result["average_field"]:.4f}'
-)
-
-c3.metric(
-    "전기장 집중 비율",
-    f'{result["concentration_ratio"]:.3f}'
-)
-
-
-# 6. 두 전극 구조 비교 계산
 st.divider()
-st.subheader("5. 전극 구조별 전기장 비교")
-
-flat_result = solve_electric_field(
-    voltage=voltage,
-    electrode_shape="평평한 전극"
-)
-
-protruding_result = solve_electric_field(
-    voltage=voltage,
-    electrode_shape="돌출된 전극"
-)
-
-comparison_data = {
-    "평평한 전극": flat_result,
-    "돌출된 전극": protruding_result
-}
-
-metric_names = [
-    "max_field",
-    "average_field",
-    "concentration_ratio"
+st.subheader("5. 전극 형상에 따른 수치 비교")
+metrics = [
+    ("최대 전기장", "max_field", "V/grid"),
+    ("평균 전기장", "average_field", "V/grid"),
+    ("95백분위 전기장", "percentile_95", "V/grid"),
+    ("전기장 집중 비율(최대/평균)", "concentration_ratio", "배"),
 ]
+for label, key, unit in metrics:
+    a, b = flat[key], protruding[key]
+    change = (b - a) / a * 100.0 if abs(a) > 1e-12 else 0.0
+    c1, c2, c3 = st.columns(3)
+    c1.metric(f"평평한 전극 · {label}", f"{a:.4f} {unit}")
+    c2.metric(f"돌출된 전극 · {label}", f"{b:.4f} {unit}")
+    c3.metric("돌출형의 변화율", f"{change:+.2f}%")
 
-metric_labels = [
-    "최대 전기장",
-    "평균 전기장",
-    "전기장 집중 비율"
-]
+    fig, ax = plt.subplots(figsize=(6, 3))
+    ax.bar(["평평한 전극", "돌출된 전극"], [a, b])
+    ax.set_ylabel(unit)
+    ax.set_title(label)
+    ax.grid(axis="y", alpha=0.25)
+    st.pyplot(fig)
+    plt.close(fig)
 
-for key, label in zip(metric_names, metric_labels):
+if not flat["converged"] or not protruding["converged"]:
+    st.warning("일부 계산이 반복 횟수 안에 수렴 기준에 도달하지 못했습니다. 해당 결과는 확정적인 결론으로 사용하지 마세요.")
+else:
+    st.success("두 구조 모두 설정한 수렴 기준에 도달했습니다.")
 
-    flat_value = flat_result[key]
-    protruding_value = protruding_result[key]
-
-    col1, col2 = st.columns(2)
-
-    col1.metric(
-        f"평평한 전극 - {label}",
-        f"{flat_value:.4f}"
-    )
-
-    col2.metric(
-        f"돌출된 전극 - {label}",
-        f"{protruding_value:.4f}",
-        delta=f"{protruding_value - flat_value:+.4f}"
-    )
-
-
-# 비교 그래프
-fig3, ax3 = plt.subplots(figsize=(9, 4))
-
-x = np.arange(3)
-width = 0.35
-
-flat_values = [
-    flat_result["max_field"],
-    flat_result["average_field"],
-    flat_result["concentration_ratio"]
-]
-
-protruding_values = [
-    protruding_result["max_field"],
-    protruding_result["average_field"],
-    protruding_result["concentration_ratio"]
-]
-
-ax3.bar(
-    x - width / 2,
-    flat_values,
-    width,
-    label="Flat electrode"
-)
-
-ax3.bar(
-    x + width / 2,
-    protruding_values,
-    width,
-    label="Protruding electrode"
-)
-
-ax3.set_xticks(x)
-ax3.set_xticklabels(metric_labels)
-ax3.set_ylabel("Calculated value")
-ax3.set_title("Electric Field Comparison")
-ax3.legend()
-
-st.pyplot(fig3)
-plt.close(fig3)
-
-
-# 7. 3D 모델에 전달할 데이터
 field_data = {
-    "Ex": result["Ex"].tolist(),
-    "Ey": result["Ey"].tolist(),
-    "E_magnitude": result["E_magnitude"].tolist()
+    "Ex": selected["Ex"].tolist(),
+    "Ey": selected["Ey"].tolist(),
+    "E_magnitude": selected["E_magnitude"].tolist(),
 }
-
-
-# 8. Three.js HTML 파일 불러오기
-scene_path = (
-    Path(__file__).parent
-    / "components"
-    / "three_scene.html"
-)
-
+scene_path = Path(__file__).parent / "components" / "three_scene.html"
+st.divider()
+st.subheader("6. 3D 박막 구조와 전기장")
 if scene_path.exists():
-
     html = scene_path.read_text(encoding="utf-8")
-
-    data_string = json.dumps(field_data)
-
     html = html.replace(
         "const FIELD_DATA = __FIELD_DATA__;",
-        "const FIELD_DATA = " + data_string + ";"
+        "const FIELD_DATA = " + json.dumps(field_data) + ";",
     )
-
     html = html.replace(
         'const ELECTRODE_SHAPE = "__ELECTRODE_SHAPE__";',
-        'const ELECTRODE_SHAPE = "' + electrode + '";'
+        'const ELECTRODE_SHAPE = "' + electrode + '";',
     )
-
-    st.divider()
-    st.subheader("6. 3D 박막 구조와 전기장")
-
-    components.html(
-        html,
-        height=650,
-        scrolling=False
-    )
-
+    components.html(html, height=650, scrolling=False)
 else:
-    st.error(
-        "components/three_scene.html 파일을 찾을 수 없습니다."
-    )
+    st.error("components/three_scene.html 파일을 찾을 수 없습니다.")
 
-
-# 9. 탐구 모델의 한계
 st.divider()
-st.subheader("7. 시뮬레이션 해석 시 주의점")
-
-st.info(
-    "이 모델은 균일한 매질을 가정한 단순화된 2차원 전기장 계산입니다. "
-    "실제 ZnO 입자 사이의 접촉 저항, 불균일한 전도도, "
-    "전하 운반자의 농도 및 실제 전류 경로를 직접 계산하지 않습니다. "
-    "따라서 전극 구조에 따른 전기장 분포의 개념적 차이를 비교하는 데 사용합니다."
+st.subheader("7. 계산 모델의 가정과 한계")
+st.markdown(
+    """
+- 계산 원리: 전하가 없는 균일한 영역에서 전위가 라플라스 방정식 ∇²V = 0을 만족한다고 가정했습니다.
+- 전기장: 계산된 전위의 기울기로부터 E = -∇V를 구했습니다.
+- 경계 조건: 전극은 고정 전위, 전극이 없는 바깥 경계는 절연 경계로 단순화했습니다.
+- 비교 지표: 최대/평균 전기장 비율은 분포의 상대적 집중 정도를 보는 보조 지표입니다.
+- 실제 박막은 입자 접촉, 공극, 입계, 전극 접촉 상태에 따라 전도도가 달라질 수 있으나 이 모델은 이를 직접 계산하지 않습니다.
+- 3D 입자 배열과 전자 이동은 원리 설명용 개념도이며 실제 측정 영상이나 전자 궤적이 아닙니다.
+"""
 )
