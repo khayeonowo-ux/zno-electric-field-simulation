@@ -153,32 +153,75 @@ for (let x = -3.7; x <= 3.7; x += 0.34) {
 
 scene.add(particles);
 
-// 구리 전극
-const electrodeGeometry = new THREE.BoxGeometry(
-    0.65, 0.45, 5
-);
-
+// 구리 전극 재료
 const electrodeMaterial = new THREE.MeshStandardMaterial({
     color: 0xc77b42,
     metalness: 0.75,
     roughness: 0.3
 });
 
-const leftElectrode = new THREE.Mesh(
-    electrodeGeometry,
-    electrodeMaterial
-);
+// 전극 그룹
+const electrodeGroup = new THREE.Group();
+scene.add(electrodeGroup);
 
-leftElectrode.position.set(-4.1, 0.05, 0);
-scene.add(leftElectrode);
+// 전극 생성 함수
+function createElectrode(x, protruding = false) {
 
-const rightElectrode = new THREE.Mesh(
-    electrodeGeometry,
-    electrodeMaterial
-);
+    // 기본 전극
+    const baseGeometry = new THREE.BoxGeometry(
+        0.65, 0.45, 5
+    );
 
-rightElectrode.position.set(4.1, 0.05, 0);
-scene.add(rightElectrode);
+    const base = new THREE.Mesh(
+        baseGeometry,
+        electrodeMaterial
+    );
+
+    base.position.set(x, 0.05, 0);
+    electrodeGroup.add(base);
+
+    // 돌출 구조
+    if (protruding) {
+
+        const tipGeometry = new THREE.BoxGeometry(
+            0.5, 0.35, 0.7
+        );
+
+        const tip = new THREE.Mesh(
+            tipGeometry,
+            electrodeMaterial
+        );
+
+        tip.position.set(
+            x < 0 ? x + 0.5 : x - 0.5,
+            0.05,
+            0
+        );
+
+        electrodeGroup.add(tip);
+    }
+}
+
+// 처음에는 평평한 전극
+createElectrode(-4.1, false);
+createElectrode(4.1, false);
+
+// 전극 변경 기능
+window.setElectrodeShape = function(shape) {
+
+    // 기존 전극 제거
+    while (electrodeGroup.children.length > 0) {
+        const object = electrodeGroup.children[0];
+        electrodeGroup.remove(object);
+
+        object.geometry.dispose();
+    }
+
+    const protruding = shape === "돌출된 전극";
+
+    createElectrode(-4.1, protruding);
+    createElectrode(4.1, protruding);
+};
 
 // 기준 축
 const axes = new THREE.AxesHelper(5);
